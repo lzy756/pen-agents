@@ -18,27 +18,40 @@ PenAgents尝试用一种更接近真实安全团队分工的方式来解决这�
 ## 架构
 
 ```mermaid
-graph TD
-  subgraph command ["指挥层"]
-    Commander["Commander\nDeepSeek-R1\n全局规划 · 阶段控制 · 任务分发"]
-    Advisor["Advisor\nDeepSeek-V3\n策略建议 · 知识库加载"]
-    Commander <-..-> Advisor
+block-beta
+  columns 4
+
+  block:cmd:4
+    columns 4
+    space
+    Commander["Commander\nDeepSeek-R1\n全局规划 / 阶段控制 / 任务分发"]
+    Advisor["Advisor\nDeepSeek-V3\n策略建议 / 知识库加载"]
+    space
   end
 
-  subgraph specialist ["专业层"]
+  space:4
+
+  block:spec:4
+    columns 4
     Recon["Recon Agent\n信息收集"]
     Scanner["Scanner Agent\n漏洞扫描"]
     Exploit["Exploit Agent\n漏洞利用"]
     Validator["Validator Agent\n结果验证"]
   end
 
-  subgraph execution ["执行层"]
-    Docker["Docker / Kali 容器\nnmap · sqlmap · nuclei"]
+  space:4
+
+  block:exec:4
+    columns 3
+    Docker["Docker / Kali 容器\nnmap, sqlmap, nuclei ..."]
     Python["Python PoC 沙箱\n自定义脚本执行"]
     Reporter["Reporter\n报告生成"]
   end
 
-  subgraph foundation ["基础层"]
+  space:4
+
+  block:base:4
+    columns 5
     Skills["Skills 知识库"]
     Evidence["证据链管理"]
     Scope["范围管控"]
@@ -46,6 +59,7 @@ graph TD
     Audit["审计日志"]
   end
 
+  Commander <--> Advisor
   Commander --> Recon
   Commander --> Scanner
   Commander --> Exploit
@@ -76,10 +90,10 @@ graph TD
   style State fill:#f3e8ff,stroke:#a855f7,color:#581c87
   style Audit fill:#f3e8ff,stroke:#a855f7,color:#581c87
 
-  style command fill:none,stroke:#3b82f6,stroke-width:1.5px
-  style specialist fill:none,stroke:#10b981,stroke-width:1.5px
-  style execution fill:none,stroke:#f59e0b,stroke-width:1.5px
-  style foundation fill:none,stroke:#a855f7,stroke-width:1.5px
+  style cmd fill:#eff6ff,stroke:#3b82f6,stroke-width:2px,color:#1e40af
+  style spec fill:#ecfdf5,stroke:#10b981,stroke-width:2px,color:#047857
+  style exec fill:#fffbeb,stroke:#f59e0b,stroke-width:2px,color:#b45309
+  style base fill:#faf5ff,stroke:#a855f7,stroke-width:2px,color:#7e22ce
 ```
 
 工作流遵循PTES方法论，按阶段推进：
@@ -92,9 +106,9 @@ graph LR
   D --> E["后渗透"]
   E --> F["报告"]
 
-  style A fill:#eff6ff,stroke:#3b82f6,color:#1e3a5f
-  style B fill:#ecfdf5,stroke:#10b981,color:#064e3b
-  style C fill:#ecfdf5,stroke:#10b981,color:#064e3b
+  style A fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
+  style B fill:#d1fae5,stroke:#10b981,color:#064e3b
+  style C fill:#d1fae5,stroke:#10b981,color:#064e3b
   style D fill:#fef3c7,stroke:#f59e0b,color:#78350f
   style E fill:#fef3c7,stroke:#f59e0b,color:#78350f
   style F fill:#f3e8ff,stroke:#a855f7,color:#581c87
