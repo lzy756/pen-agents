@@ -1,0 +1,27 @@
+# Finding Detail: {{ finding.title }}
+
+**ID:** {{ finding.id }}
+**Severity:** {{ finding.severity }}
+**Type:** {{ finding.type }}
+**Affected:** {{ finding.affected_url }}
+{% if finding.cvss_score %}**CVSS:** {{ finding.cvss_score }}{% endif %}
+**Status:** {{ finding.status }}
+
+---
+
+## Description
+{{ finding.description }}
+
+## Reproduction Steps
+{{ finding.reproduction_steps or 'Not provided' }}
+
+## Evidence
+```
+{{ finding.evidence or 'No evidence captured' }}
+```
+
+## Remediation
+{{ finding.remediation or 'Remediation guidance pending' }}
+
+---
+*PenAgents v0.1.0*

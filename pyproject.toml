@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pen-agents"
+version = "0.1.0"
+description = "Multi-Agent Penetration Testing Framework"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    # LLM framework
+    "langchain>=1.0.2",
+    "langchain-deepseek>=1.0.0",
+    "langchain-openai>=0.3.0",
+    "langgraph>=1.0.1",
+    "langgraph-checkpoint-sqlite>=3.0.0",
+    # Docker execution
+    "docker>=7.1.0",
+    # Observability
+    "langfuse>=3.8.1",
+    # Web / HTTP
+    "requests>=2.31.0",
+    "beautifulsoup4>=4.14.0",
+    "lxml>=5.0.0",
+    # Data & config
+    "pydantic>=2.0.0",
+    "pydantic-settings>=2.0.0",
+    "python-dotenv>=1.0.0",
+    # Resilience
+    "tenacity>=8.2.0",
+    # Reporting
+    "jinja2>=3.1.0",
+    "markdown>=3.5.0",
+    # Storage
+    "aiosqlite>=0.19.0",
+    # CLI
+    "click>=8.1.0",
+    "rich>=13.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.5.0",
+]
+
+[project.scripts]
+pen-agents = "pen_agents.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pen_agents"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
