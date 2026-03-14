@@ -24,8 +24,8 @@ block-beta
   block:cmd:4
     columns 4
     space
-    Commander["Commander\nDeepSeek-R1\n全局规划 / 阶段控制 / 任务分发"]
-    Advisor["Advisor\nDeepSeek-V3\n策略建议 / 知识库加载"]
+    Commander["Commander\nDeepSeek-R1\n全局规划/阶段控制\n任务分发"]
+    Advisor["Advisor\nDeepSeek-V3\n策略建议/知识库加载"]
     space
   end
 
