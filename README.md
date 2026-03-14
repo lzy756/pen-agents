@@ -18,40 +18,27 @@ PenAgents尝试用一种更接近真实安全团队分工的方式来解决这�
 ## 架构
 
 ```mermaid
-block-beta
-  columns 4
-
-  block:cmd:4
-    columns 4
-    space
-    Commander["Commander\nDeepSeek-R1\n全局规划 / 阶段控制 / 任务分发"]
-    Advisor["Advisor\nDeepSeek-V3\n策略建议 / 知识库加载"]
-    space
+graph TD
+  subgraph command ["指挥层"]
+    Commander["Commander\nDeepSeek-R1\n全局规划 · 阶段控制 · 任务分发"]
+    Advisor["Advisor\nDeepSeek-V3\n策略建议 · 知识库加载"]
+    Commander <-..-> Advisor
   end
 
-  space:4
-
-  block:spec:4
-    columns 4
+  subgraph specialist ["专业层"]
     Recon["Recon Agent\n信息收集"]
     Scanner["Scanner Agent\n漏洞扫描"]
     Exploit["Exploit Agent\n漏洞利用"]
     Validator["Validator Agent\n结果验证"]
   end
 
-  space:4
-
-  block:exec:4
-    columns 3
-    Docker["Docker / Kali 容器\nnmap, sqlmap, nuclei ..."]
+  subgraph execution ["执行层"]
+    Docker["Docker / Kali 容器\nnmap · sqlmap · nuclei"]
     Python["Python PoC 沙箱\n自定义脚本执行"]
     Reporter["Reporter\n报告生成"]
   end
 
-  space:4
-
-  block:base:4
-    columns 5
+  subgraph foundation ["基础层"]
     Skills["Skills 知识库"]
     Evidence["证据链管理"]
     Scope["范围管控"]
@@ -59,7 +46,6 @@ block-beta
     Audit["审计日志"]
   end
 
-  Commander <--> Advisor
   Commander --> Recon
   Commander --> Scanner
   Commander --> Exploit
@@ -72,10 +58,28 @@ block-beta
   Exploit --> Python
   Validator --> Python
 
-  style cmd fill:#1a1a2e,color:#e0e0e0,stroke:#16213e
-  style spec fill:#16213e,color:#e0e0e0,stroke:#0f3460
-  style exec fill:#0f3460,color:#e0e0e0,stroke:#533483
-  style base fill:#533483,color:#e0e0e0,stroke:#e94560
+  style Commander fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
+  style Advisor fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
+
+  style Recon fill:#d1fae5,stroke:#10b981,color:#064e3b
+  style Scanner fill:#d1fae5,stroke:#10b981,color:#064e3b
+  style Exploit fill:#d1fae5,stroke:#10b981,color:#064e3b
+  style Validator fill:#d1fae5,stroke:#10b981,color:#064e3b
+
+  style Docker fill:#fef3c7,stroke:#f59e0b,color:#78350f
+  style Python fill:#fef3c7,stroke:#f59e0b,color:#78350f
+  style Reporter fill:#fef3c7,stroke:#f59e0b,color:#78350f
+
+  style Skills fill:#f3e8ff,stroke:#a855f7,color:#581c87
+  style Evidence fill:#f3e8ff,stroke:#a855f7,color:#581c87
+  style Scope fill:#f3e8ff,stroke:#a855f7,color:#581c87
+  style State fill:#f3e8ff,stroke:#a855f7,color:#581c87
+  style Audit fill:#f3e8ff,stroke:#a855f7,color:#581c87
+
+  style command fill:none,stroke:#3b82f6,stroke-width:1.5px
+  style specialist fill:none,stroke:#10b981,stroke-width:1.5px
+  style execution fill:none,stroke:#f59e0b,stroke-width:1.5px
+  style foundation fill:none,stroke:#a855f7,stroke-width:1.5px
 ```
 
 工作流遵循PTES方法论，按阶段推进：
@@ -88,12 +92,12 @@ graph LR
   D --> E["后渗透"]
   E --> F["报告"]
 
-  style A fill:#2d3436,color:#dfe6e9,stroke:#636e72
-  style B fill:#2d3436,color:#dfe6e9,stroke:#636e72
-  style C fill:#2d3436,color:#dfe6e9,stroke:#636e72
-  style D fill:#2d3436,color:#dfe6e9,stroke:#636e72
-  style E fill:#2d3436,color:#dfe6e9,stroke:#636e72
-  style F fill:#2d3436,color:#dfe6e9,stroke:#636e72
+  style A fill:#eff6ff,stroke:#3b82f6,color:#1e3a5f
+  style B fill:#ecfdf5,stroke:#10b981,color:#064e3b
+  style C fill:#ecfdf5,stroke:#10b981,color:#064e3b
+  style D fill:#fef3c7,stroke:#f59e0b,color:#78350f
+  style E fill:#fef3c7,stroke:#f59e0b,color:#78350f
+  style F fill:#f3e8ff,stroke:#a855f7,color:#581c87
 ```
 
 Commander控制阶段转换的时机。当某个阶段收集到足够信息后才会推进到下一步，而不是机械地按顺序走流程。
