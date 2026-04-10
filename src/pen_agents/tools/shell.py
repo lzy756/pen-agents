@@ -7,20 +7,10 @@ from typing import Annotated
 
 from langchain_core.tools import tool
 
-from pen_agents.scope.manager import ScopeManager
+from pen_agents.core.context import scope_manager_var
 from pen_agents.scope.validator import validate_command_safety
-from pen_agents.utils.common import log_agent_action
 
 logger = logging.getLogger(__name__)
-
-# Module-level scope manager reference (set during graph initialization)
-_scope_manager: ScopeManager | None = None
-
-
-def set_scope_manager(manager: ScopeManager) -> None:
-    """Set the scope manager for command validation."""
-    global _scope_manager
-    _scope_manager = manager
 
 
 @tool
@@ -46,8 +36,9 @@ async def execute_command(
         return f"[BLOCKED] {reason}"
 
     # Scope validation
-    if _scope_manager is not None:
-        is_valid, reason = _scope_manager.validate_command(command)
+    scope_manager = scope_manager_var.get()
+    if scope_manager is not None:
+        is_valid, reason = scope_manager.validate_command(command)
         if not is_valid:
             return f"[SCOPE VIOLATION] {reason}"
 
@@ -55,7 +46,9 @@ async def execute_command(
     try:
         executor = await get_executor()
         result = await executor.execute(command, timeout=timeout)
-        return result.truncated_output()
+        output = result.truncated_output()
+        # Append exit_code marker for failure detection
+        return f"{output}\nexit_code: {result.exit_code}"
     except Exception as e:
         logger.error("Command execution failed: %s", e)
         return f"[ERROR] Command execution failed: {e}"

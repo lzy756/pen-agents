@@ -17,6 +17,11 @@ from pen_agents.core.constants import MAX_RECENT_TOOL_MESSAGES
 logger = logging.getLogger(__name__)
 
 
+def _overwrite(left: Any, right: Any) -> Any:
+    """Reducer that always takes the newest value (right overwrites left)."""
+    return right
+
+
 def compress_messages(
     left: Sequence[BaseMessage],
     right: Sequence[BaseMessage],
@@ -89,7 +94,7 @@ class PenTestState(TypedDict):
     engagement_config: dict[str, Any]  # {target, scope, authorization, client...}
 
     # === Phase Control ===
-    current_phase: str  # PRE_ENGAGEMENT | RECON | SCANNING | ...
+    current_phase: Annotated[str, _overwrite]
     phase_history: Annotated[list[dict[str, Any]], add]
 
     # === Scope & Targets ===
@@ -100,30 +105,30 @@ class PenTestState(TypedDict):
     # === Findings & Evidence ===
     findings: Annotated[list[dict[str, Any]], add]
     evidence_store: Annotated[list[dict[str, Any]], add]
-    recon_results: Optional[dict[str, Any]]
-    scan_results: Optional[dict[str, Any]]
+    recon_results: Annotated[Optional[dict[str, Any]], _overwrite]
+    scan_results: Annotated[Optional[dict[str, Any]], _overwrite]
 
     # === Execution Control ===
-    is_finished: bool
-    pending_task: Optional[dict[str, Any]]
+    is_finished: Annotated[bool, _overwrite]
+    pending_task: Annotated[Optional[dict[str, Any]], _overwrite]
     action_history: Annotated[list[str], add]
 
     # === Intelligent Routing (from CHYing pattern) ===
-    consecutive_failures: int
-    request_advisor_help: bool
-    last_advisor_at_failures: int
-    advisor_suggestion: Optional[str]
+    consecutive_failures: Annotated[int, _overwrite]
+    request_advisor_help: Annotated[bool, _overwrite]
+    last_advisor_at_failures: Annotated[int, _overwrite]
+    advisor_suggestion: Annotated[Optional[str], _overwrite]
 
     # === Audit ===
     audit_log: Annotated[list[dict[str, Any]], add]
     start_time: Optional[float]
 
     # === Statistics ===
-    total_findings: int
-    critical_count: int
-    high_count: int
-    medium_count: int
-    low_count: int
+    total_findings: Annotated[int, _overwrite]
+    critical_count: Annotated[int, _overwrite]
+    high_count: Annotated[int, _overwrite]
+    medium_count: Annotated[int, _overwrite]
+    low_count: Annotated[int, _overwrite]
 
 
 def create_initial_state(

@@ -3,7 +3,7 @@
 This is the core orchestration module that defines:
 - The multi-agent workflow graph
 - Conditional routing between agents
-- Tool execution node
+- Tool execution node with post-processing (failure detection)
 - Phase transition logic
 """
 
@@ -24,6 +24,7 @@ from pen_agents.agents.reporter import REPORTER_TOOLS, reporter_agent_node
 from pen_agents.agents.scanner import SCANNER_TOOLS, scanner_agent_node
 from pen_agents.agents.validator import VALIDATOR_TOOLS, validator_agent_node
 from pen_agents.state import PenTestState
+from pen_agents.utils.failure_detector import detect_failure, update_failure_count
 
 logger = logging.getLogger(__name__)
 
@@ -108,12 +109,37 @@ def route_after_tools(
     return "commander"
 
 
+def post_tools_node(state: dict[str, Any]) -> dict[str, Any]:
+    """Post-tool processing: failure detection and consecutive failure tracking.
+
+    Inspects the most recent ToolMessage outputs, detects failures,
+    and updates consecutive_failures / request_advisor_help in state.
+    """
+    messages = state.get("messages", [])
+
+    # Collect the most recent contiguous ToolMessage outputs
+    tool_outputs: list[str] = []
+    for msg in reversed(messages):
+        if isinstance(msg, ToolMessage):
+            content = msg.content if isinstance(msg.content, str) else str(msg.content)
+            tool_outputs.append(content)
+        else:
+            break
+
+    if not tool_outputs:
+        return {}
+
+    combined_output = "\n".join(tool_outputs)
+    is_failure = detect_failure(combined_output)
+    return update_failure_count(state, is_failure)
+
+
 def build_graph() -> StateGraph:
     """Build the complete LangGraph state graph for penetration testing.
 
     Graph structure:
         commander ──┬──► advisor ──► commander
-                    ├──► recon ──┬──► tools ──► (back to calling agent)
+                    ├──► recon ──┬──► tools ──► post_tools ──► (back to calling agent)
                     ├──► scanner ─┤
                     ├──► exploit ──┤
                     ├──► validator ┤
@@ -130,6 +156,7 @@ def build_graph() -> StateGraph:
     workflow.add_node("validator", validator_agent_node)
     workflow.add_node("reporter", reporter_agent_node)
     workflow.add_node("tools", ToolNode(ALL_TOOLS))
+    workflow.add_node("post_tools", post_tools_node)
 
     # === Entry Point ===
     workflow.set_entry_point("commander")
@@ -163,19 +190,23 @@ def build_graph() -> StateGraph:
             },
         )
 
-    # === Reporter → END ===
+    # === Reporter → tools or commander ===
+    # Reporter routes back to commander (not END) so that:
+    # - On success: reporter sets is_finished=True, commander routes to END
+    # - On failure: commander can re-dispatch or handle the error
     workflow.add_conditional_edges(
         "reporter",
         route_after_specialist,
         {
             "tools": "tools",
-            "commander": END,  # Reporter finishing means we're done
+            "commander": "commander",
         },
     )
 
-    # === Tools → back to calling agent ===
+    # === Tools → post_tools (failure detection) → back to calling agent ===
+    workflow.add_edge("tools", "post_tools")
     workflow.add_conditional_edges(
-        "tools",
+        "post_tools",
         route_after_tools,
         {
             "commander": "commander",
@@ -191,9 +222,25 @@ def build_graph() -> StateGraph:
 
 
 def compile_graph(**kwargs):
-    """Build and compile the graph, ready for execution.
+    """Build and compile the graph without checkpointer (for testing).
 
     Accepts optional kwargs for compile() such as checkpointer.
     """
     workflow = build_graph()
     return workflow.compile(**kwargs)
+
+
+async def compile_graph_async(
+    checkpoint_path: str = "./evidence/checkpoints.db",
+    **kwargs,
+):
+    """Build and compile the graph with async SQLite checkpointer.
+
+    Enables crash recovery — interrupted engagements can resume from
+    the last checkpoint by re-running with the same thread_id.
+    """
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    checkpointer = AsyncSqliteSaver.from_conn_string(checkpoint_path)
+    workflow = build_graph()
+    return workflow.compile(checkpointer=checkpointer, **kwargs)

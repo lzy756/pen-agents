@@ -83,8 +83,25 @@ class DockerNativeExecutor(BaseExecutor):
         logger.info("Started container %s from image %s", self.container_name, self.image)
 
     async def execute(self, command: str, timeout: int = 120) -> ExecutionResult:
-        """Execute a shell command inside the Docker container."""
+        """Execute a shell command inside the Docker container.
+
+        If execution fails with a container-related error, resets the container
+        state and retries once.
+        """
         await self._ensure_container()
+        result = await self._execute_inner(command, timeout)
+
+        # If the command failed due to a container issue, retry once
+        if result.exit_code != 0 and "is not running" in result.stderr:
+            logger.warning("Container not running, attempting recovery...")
+            self._container_started = False
+            await self._ensure_container()
+            result = await self._execute_inner(command, timeout)
+
+        return result
+
+    async def _execute_inner(self, command: str, timeout: int) -> ExecutionResult:
+        """Inner execution logic (no retry)."""
         start = time.monotonic()
 
         cmd = [

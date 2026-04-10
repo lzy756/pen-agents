@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import signal
 import uuid
 from typing import Any
 
@@ -19,6 +20,9 @@ from pen_agents.utils.common import setup_logging
 console = Console()
 logger = logging.getLogger(__name__)
 
+# Flag for graceful shutdown
+_shutdown_requested = False
+
 
 async def run_pentest(
     target: str,
@@ -27,16 +31,21 @@ async def run_pentest(
     max_iterations: int | None = None,
 ) -> dict[str, Any]:
     """Run a penetration test against the target."""
-    from pen_agents.graph import compile_graph
+    from pen_agents.core.context import set_engagement_context
+    from pen_agents.evidence.store import EvidenceStore
     from pen_agents.scope.manager import ScopeManager
-    from pen_agents.tools.shell import set_scope_manager
 
     config = get_config()
     engagement_id = f"PT-{uuid.uuid4().hex[:8]}"
 
     # Set up scope manager
     scope_manager = ScopeManager(scope_config)
-    set_scope_manager(scope_manager)
+
+    # Set up evidence store (SQLite persistence)
+    evidence_store = EvidenceStore(config.evidence_db_path)
+
+    # Inject all dependencies via contextvars
+    set_engagement_context(scope_manager, evidence_store, engagement_id)
 
     # Verify target is in scope
     in_scope, reason = scope_manager.check_target(target)
@@ -52,9 +61,52 @@ async def run_pentest(
         engagement_config=engagement_config,
     )
 
-    # Compile and run graph
-    graph = compile_graph()
+    # Auto HTTP reconnaissance (lightweight, pre-graph)
+    from langchain_core.messages import HumanMessage
+    from pen_agents.utils.recon import auto_recon_http, format_recon_report
+
+    console.print("[cyan]Running initial HTTP reconnaissance...[/cyan]")
+    try:
+        recon_data = auto_recon_http(target)
+        if recon_data and not recon_data.get("error"):
+            state["recon_results"] = recon_data
+            recon_report = format_recon_report(recon_data)
+            state["messages"] = [
+                HumanMessage(content=f"[AUTO RECON RESULTS]\n{recon_report}")
+            ]
+            console.print(f"[green]Auto-recon complete: {recon_data.get('title', 'N/A')}[/green]")
+        else:
+            error = recon_data.get("error", "Unknown error") if recon_data else "No data"
+            console.print(f"[yellow]Auto-recon warning: {error}[/yellow]")
+    except Exception as e:
+        console.print(f"[yellow]Auto-recon skipped: {e}[/yellow]")
+        logger.warning("Auto-recon failed: %s", e)
+
+    # Compile graph with SQLite checkpointer for crash recovery
+    from pen_agents.graph import compile_graph_async
+
+    graph = await compile_graph_async(
+        checkpoint_path=str(config.evidence_db_full_path.parent / "checkpoints.db"),
+    )
     max_iter = max_iterations or config.max_total_iterations
+
+    # Set up Langfuse observability (if configured)
+    callbacks = []
+    if config.langfuse_public_key and config.langfuse_secret_key:
+        try:
+            from langfuse.callback import CallbackHandler as LangfuseHandler
+
+            langfuse_handler = LangfuseHandler(
+                public_key=config.langfuse_public_key,
+                secret_key=config.langfuse_secret_key,
+                host=config.langfuse_host,
+                trace_name=f"pentest-{engagement_id}",
+                session_id=engagement_id,
+            )
+            callbacks.append(langfuse_handler)
+            console.print("[dim]Langfuse tracing enabled[/dim]")
+        except Exception as e:
+            logger.warning("Langfuse init failed: %s", e)
 
     console.print(Panel(
         f"[bold green]PenAgents Engagement Started[/bold green]\n"
@@ -65,17 +117,28 @@ async def run_pentest(
     ))
 
     iteration = 0
-    final_state = state
+
+    # Build run config with thread_id for checkpointing
+    run_config: dict[str, Any] = {
+        "recursion_limit": max_iter,
+        "configurable": {"thread_id": engagement_id},
+    }
+    if callbacks:
+        run_config["callbacks"] = callbacks
 
     try:
-        async for event in graph.astream(state, {"recursion_limit": max_iter}):
+        async for event in graph.astream(state, run_config):
+            if _shutdown_requested:
+                console.print("[yellow]Shutdown requested, stopping gracefully...[/yellow]")
+                break
+
             iteration += 1
             for node_name, node_output in event.items():
                 if node_name == "__end__":
                     continue
 
                 # Display progress
-                phase = node_output.get("current_phase", final_state.get("current_phase", ""))
+                phase = node_output.get("current_phase", "")
                 findings_count = len(node_output.get("findings", []))
 
                 console.print(
@@ -84,16 +147,28 @@ async def run_pentest(
                     f"New Findings: {findings_count}"
                 )
 
-                # Update final state tracking
-                final_state.update({k: v for k, v in node_output.items() if v is not None})
-
                 if node_output.get("is_finished"):
                     console.print("[bold green]Engagement completed.[/bold green]")
                     break
 
+    except KeyboardInterrupt:
+        console.print("[yellow]Interrupted by user.[/yellow]")
     except Exception as e:
         console.print(f"[red]Error during execution: {e}[/red]")
         logger.exception("Execution error")
+    finally:
+        # Clean up engagement context
+        from pen_agents.core.context import clear_engagement_context
+        clear_engagement_context()
+
+    # Retrieve the final merged state from the checkpointer
+    # This correctly applies all reducers (add, overwrite, etc.)
+    try:
+        snapshot = await graph.aget_state(run_config)
+        final_state = dict(snapshot.values)
+    except Exception:
+        logger.warning("Could not retrieve state from checkpointer, using initial state")
+        final_state = state
 
     # Print summary
     _print_summary(final_state)
@@ -159,6 +234,15 @@ def scan(
     console.print(f"[bold]Scope:[/bold] {', '.join(in_scope)}")
     if exclude:
         console.print(f"[bold]Excluded:[/bold] {', '.join(exclude)}")
+
+    # Set up graceful shutdown handler
+    global _shutdown_requested
+
+    def _signal_handler(sig: int, frame: Any) -> None:
+        global _shutdown_requested
+        _shutdown_requested = True
+
+    signal.signal(signal.SIGINT, _signal_handler)
 
     asyncio.run(run_pentest(
         target=target,

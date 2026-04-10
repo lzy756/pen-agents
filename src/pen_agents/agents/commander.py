@@ -11,8 +11,10 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from pen_agents.core.constants import (
     DISPATCH_TASK_END,
     DISPATCH_TASK_START,
+    PHASE_TRANSITIONS,
     REQUEST_ADVISOR_HELP,
     AgentRole,
+    Phase,
 )
 from pen_agents.model import get_llm_for_agent
 from pen_agents.prompts.prompts_book import COMMANDER_SYSTEM_PROMPT, build_commander_context
@@ -83,14 +85,32 @@ async def commander_node(state: dict[str, Any]) -> dict[str, Any]:
     pending_task = parse_dispatch_task(content)
     request_help = REQUEST_ADVISOR_HELP in content
 
-    # Check for phase transition
+    # Check for phase transition (with validation)
     phase_update = {}
+    current_phase = state.get("current_phase", "PRE_ENGAGEMENT")
     for phase_name in ["RECON", "SCANNING", "EXPLOITATION", "POST_EXPLOITATION", "REPORTING"]:
         if f"[PHASE_TRANSITION: {phase_name}]" in content:
-            phase_update = {
-                "current_phase": phase_name,
-                "phase_history": [{"from": state.get("current_phase"), "to": phase_name}],
-            }
+            # Validate the transition is allowed
+            try:
+                current = Phase(current_phase)
+                target = Phase(phase_name)
+                allowed = PHASE_TRANSITIONS.get(current, [])
+                if target in allowed:
+                    phase_update = {
+                        "current_phase": phase_name,
+                        "phase_history": [{"from": current_phase, "to": phase_name}],
+                    }
+                else:
+                    logger.warning(
+                        "Invalid phase transition %s -> %s (allowed: %s), ignoring",
+                        current_phase, phase_name, [p.value for p in allowed],
+                    )
+            except ValueError:
+                # Unknown phase value, allow it as fallback
+                phase_update = {
+                    "current_phase": phase_name,
+                    "phase_history": [{"from": current_phase, "to": phase_name}],
+                }
             break
 
     # Check for finish signal

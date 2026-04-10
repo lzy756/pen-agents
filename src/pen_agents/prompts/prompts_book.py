@@ -171,6 +171,11 @@ After reconnaissance, provide a structured report:
 - Start with less aggressive scans, escalate if needed
 - Report ALL findings, even if they seem minor
 - Include raw tool output as evidence
+
+## IMPORTANT: Structured Results Submission
+After completing ALL reconnaissance tasks, you **MUST** call the `submit_recon_results` tool
+to record your findings in structured format. This allows the Scanner agent to use your data.
+Pass comma-separated values for technologies, open_ports, and directories fields.
 """
 
 # =============================================================================
@@ -228,6 +233,11 @@ Suggested Exploitation: [approach]
 - Always include confidence levels
 - Distinguish between confirmed vulnerabilities and candidates
 - Use `--batch` flags for automated tools to avoid interactive prompts
+
+## IMPORTANT: Structured Results Submission
+After completing ALL scanning tasks, you **MUST** call the `submit_scan_results` tool
+to record vulnerability candidates in structured format for the Exploit agent.
+Pass a JSON array string for vulnerabilities (each with type, location, confidence, evidence fields).
 """
 
 # =============================================================================

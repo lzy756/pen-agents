@@ -8,9 +8,11 @@ from typing import Annotated, Any
 
 from langchain_core.tools import tool
 
+from pen_agents.core.context import engagement_id_var, evidence_store_var
+
 logger = logging.getLogger(__name__)
 
-# In-memory finding storage (persisted via state)
+# In-memory finding storage (for fast session-level queries)
 _findings: list[dict[str, Any]] = []
 _evidence: list[dict[str, Any]] = []
 
@@ -46,6 +48,17 @@ def submit_finding(
     }
 
     _findings.append(finding)
+
+    # Persist to SQLite
+    store = evidence_store_var.get()
+    eid = engagement_id_var.get()
+    if store and eid:
+        try:
+            db_id = store.save_finding(eid, finding)
+            finding["db_id"] = db_id
+        except Exception as e:
+            logger.warning("Failed to persist finding to SQLite: %s", e)
+
     logger.info(
         "Finding #%d submitted: [%s] %s - %s",
         finding["id"],
@@ -79,6 +92,20 @@ def save_evidence(
         "timestamp": time.time(),
     }
     _evidence.append(entry)
+
+    # Persist to SQLite
+    store = evidence_store_var.get()
+    eid = engagement_id_var.get()
+    if store and eid:
+        try:
+            store.save_evidence(eid, {
+                "finding_id": related_finding_id if related_finding_id > 0 else None,
+                "description": description,
+                "content": content[:5000],
+            })
+        except Exception as e:
+            logger.warning("Failed to persist evidence to SQLite: %s", e)
+
     return f"[EVIDENCE SAVED] #{entry['id']}: {description}"
 
 
@@ -106,6 +133,55 @@ def query_findings(
             f"- #{f['id']} [{f['severity']}] {f['type']}: {f['title']} ({f['affected_url']})"
         )
     return "\n".join(lines)
+
+
+@tool
+def submit_recon_results(
+    technologies: Annotated[str, "Comma-separated list of detected technologies"],
+    open_ports: Annotated[str, "Comma-separated list of open ports (e.g., '80/http,443/https,22/ssh')"],
+    directories: Annotated[str, "Comma-separated list of discovered directories/paths"],
+    attack_surface: Annotated[str, "Summary of the identified attack surface"],
+    raw_data: Annotated[str, "Raw tool output for reference"] = "",
+) -> str:
+    """Submit structured reconnaissance results.
+
+    Call this after completing all recon tasks to record findings
+    in a structured format for the scanner agent.
+    """
+    import json
+
+    result = {
+        "technologies": [t.strip() for t in technologies.split(",") if t.strip()],
+        "open_ports": [p.strip() for p in open_ports.split(",") if p.strip()],
+        "directories": [d.strip() for d in directories.split(",") if d.strip()],
+        "attack_surface": attack_surface,
+        "raw_data": raw_data[:3000],
+    }
+    return f"[RECON_RESULTS_SUBMITTED]{json.dumps(result)}"
+
+
+@tool
+def submit_scan_results(
+    vulnerabilities: Annotated[str, "JSON array of vulnerability candidates, each with type/location/confidence/evidence"],
+    summary: Annotated[str, "Overall scan summary"],
+) -> str:
+    """Submit structured vulnerability scan results.
+
+    Call this after completing scanning to record vulnerability candidates
+    for the exploit agent.
+    """
+    import json
+
+    try:
+        vuln_data = json.loads(vulnerabilities) if vulnerabilities.startswith("[") else [{"description": vulnerabilities}]
+    except json.JSONDecodeError:
+        vuln_data = [{"description": vulnerabilities}]
+
+    result = {
+        "vulnerabilities": vuln_data,
+        "summary": summary,
+    }
+    return f"[SCAN_RESULTS_SUBMITTED]{json.dumps(result)}"
 
 
 def get_all_findings() -> list[dict[str, Any]]:

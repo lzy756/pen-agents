@@ -10,43 +10,60 @@ from pen_agents.core.constants import CONSECUTIVE_FAILURE_THRESHOLD
 
 logger = logging.getLogger(__name__)
 
-# Patterns indicating tool execution failure
+# Patterns indicating definitive tool execution failure (require specific context)
 FAILURE_PATTERNS = [
-    r"error|exception|traceback|failed|timeout|refused|denied",
-    r"connection\s+reset|no\s+route\s+to\s+host",
-    r"404\s+not\s+found|403\s+forbidden|500\s+internal",
-    r"command\s+not\s+found|permission\s+denied",
+    r"(?:^|\n)\s*traceback\s*\(most recent call",        # Python traceback
+    r"connection\s+(?:refused|reset|timed?\s*out)",        # Network failures
+    r"no\s+route\s+to\s+host",
+    r"command\s+not\s+found",
+    r"permission\s+denied",
+    r"timeout\s+(?:exceeded|expired|reached)",             # Generic timeout
+    r"\[BLOCKED\]",                                         # Our own safety block
+    r"\[SCOPE VIOLATION\]",                                 # Our own scope block
+    r"\[ERROR\]",                                           # Our own error wrapper
+    r"exit[_ ]code:\s*(?:[1-9]\d*)",                       # Non-zero exit code marker
 ]
 
-# Patterns indicating success
+# Patterns indicating definitive success
 SUCCESS_PATTERNS = [
-    r"200\s+ok|success|completed|found|vulnerable|exploited",
-    r"password|credentials|token|flag|admin",
-    r"root|shell|access\s+granted|privilege",
+    r"\[FINDING SUBMITTED\]",                               # Our own finding marker
+    r"\[EVIDENCE SAVED\]",                                  # Our own evidence marker
+    r"\[RECON_RESULTS_SUBMITTED\]",                         # Structured results
+    r"\[SCAN_RESULTS_SUBMITTED\]",                          # Structured results
+    r"exit[_ ]code:\s*0\b",                                # Zero exit code marker
 ]
 
 
 def detect_failure(tool_output: str) -> bool:
     """Detect if a tool output indicates failure.
 
-    Uses heuristic pattern matching.
+    Priority:
+    1. Check for structured exit_code markers (most reliable)
+    2. Check for our own success/failure markers
+    3. Fall back to heuristic patterns
+    4. Non-empty output without failure markers is considered success
     """
+    if not tool_output.strip():
+        return True
+
     output_lower = tool_output.lower()
 
-    # Check for success patterns first (may contain "error" in context)
+    # Check for structured exit code first (most reliable signal)
+    exit_code_match = re.search(r"exit[_ ]code:\s*(\d+)", output_lower)
+    if exit_code_match:
+        return int(exit_code_match.group(1)) != 0
+
+    # Check for our own success markers
     for pattern in SUCCESS_PATTERNS:
-        if re.search(pattern, output_lower):
+        if re.search(pattern, tool_output, re.IGNORECASE):
             return False
 
-    # Check for failure patterns
+    # Check for definitive failure patterns
     for pattern in FAILURE_PATTERNS:
         if re.search(pattern, output_lower):
             return True
 
-    # Empty output is also considered failure
-    if not tool_output.strip():
-        return True
-
+    # No clear signal — assume success (tool produced output without errors)
     return False
 
 

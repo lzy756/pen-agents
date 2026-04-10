@@ -6,6 +6,7 @@ vulnerability hints, or user queries. Designed to inject relevant
 attack knowledge into LLM agent prompts.
 """
 
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -137,6 +138,7 @@ def detect_skills_from_text(text: str) -> list[str]:
     return sorted(scores, key=lambda s: scores[s], reverse=True)
 
 
+@lru_cache(maxsize=32)
 def load_skill(skill_name: str) -> Optional[str]:
     """
     Load a SKILL.md file for the given skill name.
