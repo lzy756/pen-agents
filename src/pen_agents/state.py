@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from operator import add
-from typing import Annotated, Any, Optional, Sequence
+from typing import Annotated, Any, Optional, Sequence, TypedDict
 
 from langchain_core.messages import (
     BaseMessage,
@@ -79,15 +79,12 @@ def compress_messages(
     )
     return compressed
 
-
-from typing import TypedDict
-
-
 class PenTestState(TypedDict):
     """Global state for the penetration testing workflow."""
 
     # === LangGraph Message Stream ===
     messages: Annotated[Sequence[BaseMessage], compress_messages]
+    commander_memory: Annotated[str, _overwrite]
 
     # === Engagement Metadata ===
     engagement_id: str
@@ -142,6 +139,7 @@ def create_initial_state(
 
     return {
         "messages": [],
+        "commander_memory": "",
         "engagement_id": engagement_id,
         "engagement_config": engagement_config or {"target": target},
         "current_phase": "PRE_ENGAGEMENT",

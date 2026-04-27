@@ -332,6 +332,32 @@ PenAgents在此基础上做了以下调整以适应专业渗透测试场景：
 - 增加证据链管理和专业报告生成
 - 将Agent从2个扩展到7个，覆盖渗透测试的完整分工
 
+## 已知问题与改进方向
+
+### 1. Evidence 模块的全局状态问题
+
+`evidence_tools.py` 中的 `_findings` 和 `_evidence` 是模块级列表，作为内存中的快速查询缓存存在。问题在于这两个列表的生命周期是进程级的，而不是 engagement 级的：
+
+- 如果在同一个进程中连续运行两次渗透测试，第二次测试会看到第一次的 findings 累积在列表中
+- 虽然提供了 `reset_findings()` 函数，但需要调用方手动调用，容易遗漏
+- 内存列表和 SQLite 存储之间存在数据重复，`query_findings` 工具查的是内存列表而不是数据库，两者可能不一致
+
+改进方向：将 `_findings` 和 `_evidence` 迁移到 `contextvars`（与 `scope_manager_var` 同一模式），或者直接移除内存缓存，所有查询都走 SQLite。后者更简单，且 SQLite 对于这个数据量的查询性能完全够用。
+
+### 2. Specialist Agent 缺少多轮工具调用能力
+
+当前的 specialist agent（recon/scanner/exploit/validator）每次被调度时，`base.py` 中的 `specialist_agent_node` 会重新构建完整的消息序列：system prompt + 最近 10 条历史消息 + 新的 task message，然后调用一次 LLM。如果 LLM 返回了 tool_calls，工具执行完后通过 `route_after_tools` 回到该 agent，但这个"回到"是重新进入 agent node，会再次从头构建消息。
+
+这意味着 agent 在多轮工具调用之间丢失了推理上下文。比如 Scanner Agent 第一轮调用 nmap 发现了开放端口，第二轮想基于这个结果调用 nuclei，但重新构建消息时只能从历史消息中间接获取上一轮的结果，而不是在同一个推理链中自然延续。
+
+改进方向：在 `specialist_agent_node` 内部实现 tool-call loop——LLM 返回 tool_calls 时在 node 内部直接执行工具并把结果追加到消息中，继续调用 LLM，直到 LLM 不再请求工具调用为止。这样一次调度就能完成多步操作，减少不必要的状态流转和 LLM 调用次数。
+
+### 3. scope_tools.py 的遗留引用问题
+
+`scope_tools.py` 中的 `check_scope` 工具通过 `from pen_agents.tools.shell import _scope_manager` 获取范围管理器。但 `shell.py` 在引入 `contextvars` 后已经移除了模块级的 `_scope_manager` 变量，改为使用 `scope_manager_var`。这导致 `check_scope` 在运行时会抛出 `ImportError`，或者始终返回 "No scope manager configured" 的警告。
+
+修复方式：将 `scope_tools.py` 中的引用改为 `from pen_agents.core.context import scope_manager_var`，然后通过 `scope_manager_var.get()` 获取当前 engagement 的范围管理器。
+
 ## 局限性
 
 - 当前版本以Web安全测试为主（OWASP Top 10），内网渗透、域渗透等场景尚未覆盖

@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 from pen_agents.core.constants import (
+    COMMANDER_ADVISOR_CONTEXT_MAX_CHARS,
+    COMMANDER_FINDINGS_CONTEXT_MAX_CHARS,
+    COMMANDER_MEMORY_UPDATE_END,
+    COMMANDER_MEMORY_UPDATE_START,
+    COMMANDER_RECENT_ACTIONS,
+    COMMANDER_RECENT_FINDINGS,
+    COMMANDER_RECON_CONTEXT_MAX_CHARS,
+    COMMANDER_SCAN_CONTEXT_MAX_CHARS,
+    COMMANDER_STRUCTURED_CONTEXT_MAX_CHARS,
     DISPATCH_TASK_END,
     DISPATCH_TASK_START,
     REQUEST_ADVISOR_HELP,
-    SUBMIT_FINDING_MARKER,
-    Phase,
 )
 
 # =============================================================================
@@ -50,6 +57,44 @@ task: |
   Objective: [what to achieve]
   Constraints: [any limitations]
 {DISPATCH_TASK_END}
+
+## Long-Term Commander Memory
+You receive a [CURRENT_COMMANDER_MEMORY] block on every turn. Maintain it as a concise but information-rich
+long-term memory for this engagement.
+
+On every response, emit a complete replacement memory block first:
+
+{COMMANDER_MEMORY_UPDATE_START}
+## Engagement Objective
+- ...
+
+## Phase Progress
+- ...
+
+## Key Facts
+- ...
+
+## Confirmed Findings
+- ...
+
+## Open Hypotheses
+- ...
+
+## Failed Attempts
+- ...
+
+## Advisor Guidance
+- ...
+
+## Next Decision Notes
+- ...
+{COMMANDER_MEMORY_UPDATE_END}
+
+Memory rules:
+- Preserve durable facts, decisions, confirmed evidence, failed approaches, hypotheses, and rationale.
+- Remove duplicate wording, obsolete chatter, and raw verbose tool output.
+- Keep enough detail for a long engagement; the memory budget is large, but it must remain structured.
+- After the memory block, output your normal dispatch, phase transition, advisor request, or completion signal.
 
 ## Decision Rules
 - **Evidence-driven**: Every decision must be based on tool outputs, not assumptions
@@ -385,56 +430,6 @@ REPORTER_SYSTEM_PROMPT = """You are the **Report Generator** for a professional 
 # =============================================================================
 
 
-def build_commander_context(state: dict) -> str:
-    """Build dynamic context for the Commander agent."""
-    parts = [
-        f"Current Phase: {state.get('current_phase', 'UNKNOWN')}",
-        f"Engagement ID: {state.get('engagement_id', 'N/A')}",
-    ]
-
-    # Scope info
-    scope = state.get("scope", {})
-    if scope.get("in_scope"):
-        parts.append(f"In-Scope Targets: {', '.join(scope['in_scope'])}")
-
-    # Current target
-    target = state.get("current_target")
-    if target:
-        parts.append(f"Current Target: {target.get('url', 'N/A')}")
-
-    # Failure tracking
-    failures = state.get("consecutive_failures", 0)
-    if failures > 0:
-        parts.append(f"⚠️ Consecutive Failures: {failures}")
-
-    # Findings summary
-    findings = state.get("findings", [])
-    if findings:
-        parts.append(f"Total Findings: {len(findings)}")
-        sev_counts = {}
-        for f in findings:
-            sev = f.get("severity", "INFO")
-            sev_counts[sev] = sev_counts.get(sev, 0) + 1
-        parts.append(f"By Severity: {sev_counts}")
-
-    # Advisor suggestion
-    suggestion = state.get("advisor_suggestion")
-    if suggestion:
-        parts.append(f"\n📋 Advisor's Latest Suggestion:\n{suggestion}")
-
-    # Recon results summary
-    recon = state.get("recon_results")
-    if recon:
-        parts.append(f"\n🔍 Recon Summary Available")
-
-    # Scan results summary
-    scan = state.get("scan_results")
-    if scan:
-        parts.append(f"\n🔎 Scan Results Available")
-
-    return "\n".join(parts)
-
-
 def build_advisor_context(state: dict) -> str:
     """Build dynamic context for the Advisor agent."""
     parts = [
@@ -458,6 +453,110 @@ def build_advisor_context(state: dict) -> str:
             parts.append(f"  - [{f.get('severity')}] {f.get('title')}")
 
     return "\n".join(parts)
+
+
+def _truncate_text(value: object, max_chars: int) -> str:
+    """Return a bounded string while preserving both beginning and recent tail."""
+    text = value if isinstance(value, str) else str(value)
+    if len(text) <= max_chars:
+        return text
+
+    if max_chars <= 100:
+        return text[:max_chars]
+
+    head_chars = max_chars // 3
+    tail_chars = max_chars - head_chars - 80
+    return (
+        text[:head_chars]
+        + f"\n...[truncated {len(text) - head_chars - tail_chars} chars]...\n"
+        + text[-tail_chars:]
+    )
+
+
+def _bounded_section(title: str, value: object, max_chars: int) -> str:
+    return f"\n[{title}]\n{_truncate_text(value, max_chars)}"
+
+
+def build_commander_context(state: dict) -> str:
+    """Build dynamic structured context for the Commander agent."""
+    parts = [
+        "[ENGAGEMENT]",
+        f"Current Phase: {state.get('current_phase', 'UNKNOWN')}",
+        f"Engagement ID: {state.get('engagement_id', 'N/A')}",
+    ]
+
+    scope = state.get("scope", {})
+    if scope.get("in_scope"):
+        parts.append(f"In-Scope Targets: {', '.join(scope['in_scope'])}")
+    if scope.get("out_of_scope"):
+        parts.append(f"Out-of-Scope Targets: {', '.join(scope['out_of_scope'])}")
+
+    target = state.get("current_target")
+    if target:
+        parts.append(f"Current Target: {target.get('url', 'N/A')}")
+
+    parts.append("\n[EXECUTION]")
+    pending_task = state.get("pending_task")
+    parts.append(f"Pending Task: {_truncate_text(pending_task, 8000) if pending_task else 'None'}")
+    parts.append(f"Consecutive Failures: {state.get('consecutive_failures', 0)}")
+    parts.append(f"Advisor Help Requested: {state.get('request_advisor_help', False)}")
+
+    history = state.get("action_history", [])
+    if history:
+        recent_actions = history[-COMMANDER_RECENT_ACTIONS:]
+        parts.append(f"\n[RECENT_ACTIONS] ({len(recent_actions)} of {len(history)} total)")
+        parts.extend(f"- {action}" for action in recent_actions)
+
+    suggestion = state.get("advisor_suggestion")
+    if suggestion:
+        parts.append(_bounded_section("LATEST_ADVISOR_SUGGESTION", suggestion, COMMANDER_ADVISOR_CONTEXT_MAX_CHARS))
+
+    recon = state.get("recon_results")
+    if recon:
+        parts.append(_bounded_section("RECON_RESULTS", recon, COMMANDER_RECON_CONTEXT_MAX_CHARS))
+
+    scan = state.get("scan_results")
+    if scan:
+        parts.append(_bounded_section("SCAN_RESULTS", scan, COMMANDER_SCAN_CONTEXT_MAX_CHARS))
+
+    findings = state.get("findings", [])
+    if findings:
+        findings_parts = []
+        parts.append(f"Total Findings: {len(findings)}")
+        sev_counts = {}
+        for f in findings:
+            sev = f.get("severity", "INFO")
+            sev_counts[sev] = sev_counts.get(sev, 0) + 1
+        findings_parts.append(f"By Severity: {sev_counts}")
+
+        critical_high = [
+            f for f in findings if str(f.get("severity", "")).upper() in {"CRITICAL", "HIGH"}
+        ]
+        if critical_high:
+            findings_parts.append("\nCritical/High Findings:")
+            for f in critical_high:
+                findings_parts.append(
+                    f"- #{f.get('id')} [{f.get('severity')}] {f.get('type')}: "
+                    f"{f.get('title')} @ {f.get('location', 'N/A')}"
+                )
+
+        recent_findings = findings[-COMMANDER_RECENT_FINDINGS:]
+        findings_parts.append(f"\nRecent Findings ({len(recent_findings)} of {len(findings)} total):")
+        for f in recent_findings:
+            findings_parts.append(
+                f"- #{f.get('id')} [{f.get('severity')}] {f.get('type')}: "
+                f"{f.get('title')} @ {f.get('location', 'N/A')}"
+            )
+        parts.append(
+            _bounded_section(
+                "FINDINGS_SUMMARY",
+                "\n".join(findings_parts),
+                COMMANDER_FINDINGS_CONTEXT_MAX_CHARS,
+            )
+        )
+
+    context = "\n".join(parts)
+    return _truncate_text(context, COMMANDER_STRUCTURED_CONTEXT_MAX_CHARS)
 
 
 # Map agent roles to their system prompts
