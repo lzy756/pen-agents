@@ -28,6 +28,8 @@ from pen_agents.utils.failure_detector import detect_failure, update_failure_cou
 
 logger = logging.getLogger(__name__)
 
+SPECIALIST_AGENTS = ("recon", "scanner", "exploit", "validator", "reporter")
+
 # Collect all unique tools for the shared tool node
 ALL_TOOLS = list(
     {t.name: t for t in (
@@ -57,7 +59,7 @@ def route_after_commander(
     pending_task = state.get("pending_task")
     if pending_task:
         agent = pending_task.get("agent", "").lower()
-        if agent in ("recon", "scanner", "exploit", "validator", "reporter"):
+        if agent in SPECIALIST_AGENTS:
             return agent
         logger.warning("Unknown agent in dispatch: %s, falling back to advisor", agent)
         return "advisor"
@@ -91,8 +93,13 @@ def route_after_tools(
     """Route after tool execution.
 
     Returns to the agent that initiated the tool call for potential follow-up,
-    based on message name tracking.
+    based on explicit state tracking. Message name tracking is retained as a
+    compatibility fallback for older checkpoints.
     """
+    active_agent = state.get("active_agent")
+    if active_agent in SPECIALIST_AGENTS:
+        return active_agent
+
     messages = state.get("messages", [])
 
     # Find the last AI message before the tool messages to determine which agent called

@@ -70,6 +70,7 @@ async def specialist_agent_node(
     result: dict[str, Any] = {
         "messages": [response],
         "pending_task": None,
+        "active_agent": label if response.tool_calls else None,
         "action_history": [f"{label}: executed task for {target_url}"],
         "audit_log": [log_agent_action(label, label, target_url)],
     }

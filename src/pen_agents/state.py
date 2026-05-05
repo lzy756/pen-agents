@@ -108,6 +108,7 @@ class PenTestState(TypedDict):
     # === Execution Control ===
     is_finished: Annotated[bool, _overwrite]
     pending_task: Annotated[Optional[dict[str, Any]], _overwrite]
+    active_agent: Annotated[Optional[str], _overwrite]
     action_history: Annotated[list[str], add]
 
     # === Intelligent Routing (from CHYing pattern) ===
@@ -153,6 +154,7 @@ def create_initial_state(
         "scan_results": None,
         "is_finished": False,
         "pending_task": None,
+        "active_agent": None,
         "action_history": [],
         "consecutive_failures": 0,
         "request_advisor_help": False,
